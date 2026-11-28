@@ -407,7 +407,7 @@
             >
               <template #item.name="{ item }">
                 <div class="d-flex align-center ga-3 py-2" :class="{ 'hidden-row': !item.visible }">
-                  <v-avatar rounded="lg" size="36"><v-img :src="item.image" cover /></v-avatar>
+                  <v-avatar rounded="lg" size="36"><v-img :src="cldImage(item.image, 'thumb')" cover /></v-avatar>
                   <div>
                     <router-link v-if="item.visible" :to="`/product/${item.id}`" class="product-link">{{ item.name }}</router-link>
                     <span v-else>{{ item.name }}</span>
@@ -531,6 +531,7 @@ import { useRouter } from "vue-router";
 import TrendChart from "@/components/admin/TrendChart.vue";
 import PaymentChip from "@/components/admin/PaymentChip.vue";
 import ProductEditor from "@/components/admin/ProductEditor.vue";
+import { cldImage } from "@/lib/images";
 import { themeDisplayNames } from "@/data/products";
 import {
   useAdminStore,

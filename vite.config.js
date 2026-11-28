@@ -12,5 +12,7 @@ export default defineConfig({
   server: {
     port: 5173,
     open: true,
+    // Local development: the backend runs on :8080 (cd backend && npm run dev).
+    proxy: { "/api": "http://localhost:8080" },
   },
 });

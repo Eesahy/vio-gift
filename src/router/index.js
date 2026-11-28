@@ -30,7 +30,7 @@ const router = createRouter({
   },
 });
 
-// Convenience only: the real protection is the admin check in firestore.rules and storage.rules.
+// Convenience only: the real protection is the admin check on every /api/admin route.
 router.beforeEach(async (to) => {
   if (!to.meta.requiresAdmin && to.name !== "admin-login") return true;
   const auth = useAuthStore();

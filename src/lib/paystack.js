@@ -12,8 +12,8 @@ export function payWithPaystack(accessCode) {
   });
 }
 
-// Firebase callable errors carry the server's message; fall back to something readable.
+// API errors carry the server's message; fall back to something readable.
 export function friendlyError(err) {
-  if (err?.code === "functions/internal" || !err?.message) return "Something went wrong. Please try again.";
+  if (err?.code === "internal" || !err?.message) return "Something went wrong. Please try again.";
   return err.message;
 }

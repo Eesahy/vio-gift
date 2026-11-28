@@ -1,19 +1,6 @@
 import { defineStore } from "pinia";
-import {
-  collection,
-  query,
-  where,
-  onSnapshot,
-  doc,
-  setDoc,
-  updateDoc,
-  deleteDoc,
-  serverTimestamp,
-} from "firebase/firestore";
-import { ref as storageRef, uploadBytes, getDownloadURL } from "firebase/storage";
-import { db, storage } from "@/firebase";
-
-let unsubscribe = null;
+import { api } from "@/lib/api";
+import { compressImage } from "@/lib/images";
 
 export const PRODUCT_CATEGORIES = [
   { id: "health", label: "Health & Wellbeing" },
@@ -25,12 +12,16 @@ export const PRODUCT_CATEGORIES = [
   { id: "garden", label: "Garden" },
 ];
 
+const REFRESH_MS = 60_000;
+let timer = null;
+let onFocus = null;
+
 export const useProductsStore = defineStore("products", {
   state: () => ({
     items: [],
     loaded: false,
     error: null,
-    // True while subscribed to every product (admin), not just visible ones (shop).
+    // True while showing every product (admin), not just visible ones (shop).
     includeHidden: false,
   }),
 
@@ -41,58 +32,63 @@ export const useProductsStore = defineStore("products", {
   },
 
   actions: {
+    async fetch() {
+      try {
+        const { products } = this.includeHidden ? await api("/admin/products", { admin: true }) : await api("/products");
+        this.items = products;
+        this.error = null;
+      } catch (err) {
+        console.error("Loading products failed", err);
+        this.error = err.message;
+      } finally {
+        this.loaded = true;
+      }
+    },
+
+    // Loads the catalogue and keeps it fresh (every minute and when the tab regains focus).
     subscribe({ includeHidden = false } = {}) {
-      if (unsubscribe && this.includeHidden === includeHidden) return;
-      unsubscribe?.();
+      const changed = this.includeHidden !== includeHidden;
       this.includeHidden = includeHidden;
-      const products = collection(db, "products");
-      // Shop visitors can only query visible products; the security rules reject anything wider.
-      const q = includeHidden ? products : query(products, where("visible", "==", true));
-      unsubscribe = onSnapshot(
-        q,
-        (snap) => {
-          this.items = snap.docs
-            .map((d) => ({ id: d.id, ...d.data() }))
-            .sort((a, b) => (a.sortOrder ?? 9999) - (b.sortOrder ?? 9999) || a.name.localeCompare(b.name));
-          this.loaded = true;
-          this.error = null;
-        },
-        (err) => {
-          console.error("Products listener failed", err);
-          this.error = err.message;
-          this.loaded = true;
-        }
-      );
+      if (timer && !changed) return;
+      clearInterval(timer);
+      timer = setInterval(() => this.fetch(), REFRESH_MS);
+      if (!onFocus) {
+        onFocus = () => document.visibilityState === "visible" && this.fetch();
+        document.addEventListener("visibilitychange", onFocus);
+      }
+      this.fetch();
     },
 
     async save(id, data) {
-      const payload = { ...data, updatedAt: serverTimestamp() };
-      if (id) {
-        await updateDoc(doc(db, "products", id), payload);
-        return id;
-      }
-      const ref = doc(collection(db, "products"));
-      await setDoc(ref, { ...payload, createdAt: serverTimestamp() });
-      return ref.id;
+      const { product } = id
+        ? await api(`/admin/products/${encodeURIComponent(id)}`, { method: "PATCH", body: data, admin: true })
+        : await api("/admin/products", { method: "POST", body: data, admin: true });
+      await this.fetch();
+      return product.id;
     },
 
     async setVisible(id, visible) {
-      await updateDoc(doc(db, "products", id), { visible, updatedAt: serverTimestamp() });
+      await api(`/admin/products/${encodeURIComponent(id)}`, { method: "PATCH", body: { visible }, admin: true });
+      await this.fetch();
     },
 
     async setStock(id, stock) {
-      await updateDoc(doc(db, "products", id), { stock, updatedAt: serverTimestamp() });
+      await api(`/admin/products/${encodeURIComponent(id)}`, { method: "PATCH", body: { stock }, admin: true });
+      await this.fetch();
     },
 
     async remove(id) {
-      await deleteDoc(doc(db, "products", id));
+      await api(`/admin/products/${encodeURIComponent(id)}`, { method: "DELETE", admin: true });
+      await this.fetch();
     },
 
+    // Compresses in the browser, then uploads through the backend to Cloudinary.
+    // Returns { url, publicId } to save on the product.
     async uploadImage(file) {
-      const safeName = file.name.replace(/[^a-z0-9.]+/gi, "-").toLowerCase();
-      const ref = storageRef(storage, `products/${Date.now()}-${safeName}`);
-      await uploadBytes(ref, file, { contentType: file.type });
-      return getDownloadURL(ref);
+      const small = await compressImage(file);
+      const form = new FormData();
+      form.append("file", small, (file.name || "photo").replace(/\.[^.]+$/, "") + ".webp");
+      return api("/admin/uploads", { method: "POST", form, admin: true });
     },
   },
 });

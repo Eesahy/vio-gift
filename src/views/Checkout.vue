@@ -199,8 +199,7 @@
 import { ref, reactive, computed, watch } from "vue";
 import { useRouter } from "vue-router";
 import SimpleHeader from "@/components/SimpleHeader.vue";
-import { httpsCallable } from "firebase/functions";
-import { functions } from "@/firebase";
+import { api, newIdempotencyKey } from "@/lib/api";
 import { useCartStore, GIFT_EXTRAS } from "@/store/cart";
 import { todayKey, formatDateKey } from "@/store/admin";
 import { NIGERIAN_STATES } from "@/data/nigeria";
@@ -217,6 +216,9 @@ const isProcessing = ref(false);
 const payError = ref("");
 // Set once the server has created the order, so a retry reopens payment instead of ordering twice.
 const pendingOrder = ref(null);
+// One key per checkout attempt: if the network drops after the server created the order, the retry
+// gets the same order back instead of a second one.
+let idempotencyKey = newIdempotencyKey();
 
 const giftOption = computed(() => cart.giftingOptions?.giftOption || "");
 const giftExtra = computed(() => GIFT_EXTRAS[giftOption.value] || 0);
@@ -287,6 +289,7 @@ function validate() {
 // Editing the order after a failed payment starts a fresh one; the old one is released automatically.
 watch([form, tab, when, payOption, () => cart.items], () => {
   pendingOrder.value = null;
+  idempotencyKey = newIdempotencyKey();
 }, { deep: true });
 
 function goToConfirmation({ orderNumber, token }) {
@@ -300,12 +303,12 @@ async function handlePay() {
   try {
     let accessCode;
     if (pendingOrder.value) {
-      const { data } = await httpsCallable(functions, "startPayment")({ orderNumber: pendingOrder.value.orderNumber, token: pendingOrder.value.token });
+      const data = await api(`/orders/${pendingOrder.value.orderNumber}/pay`, { method: "POST", body: {}, orderToken: pendingOrder.value.token });
       if (data.alreadyPaid) return goToConfirmation(pendingOrder.value);
       accessCode = data.accessCode;
     } else {
       const isPickup = tab.value === "pickup";
-      const { data } = await httpsCallable(functions, "createOrder")({
+      const data = await api("/orders", { method: "POST", idempotencyKey, body: {
         items: cart.items.map(({ id, quantity }) => ({ id, quantity })),
         customer: {
           name: form.fullName,
@@ -327,7 +330,7 @@ async function handlePay() {
           note: cart.giftingOptions?.giftNote || "",
         },
         orderNote: cart.orderNote,
-      });
+      } });
       pendingOrder.value = { orderNumber: data.orderNumber, token: data.payToken };
       if (data.paymentOption === "later") return goToConfirmation(pendingOrder.value);
       accessCode = data.accessCode;

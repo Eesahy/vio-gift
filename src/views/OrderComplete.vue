@@ -151,8 +151,7 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from "vue";
 import { useRoute } from "vue-router";
-import { httpsCallable } from "firebase/functions";
-import { functions } from "@/firebase";
+import { api } from "@/lib/api";
 import { useCartStore } from "@/store/cart";
 import { formatDateKey } from "@/store/admin";
 import { friendlyError } from "@/lib/paystack";
@@ -185,7 +184,7 @@ const placedOn = computed(() =>
 async function load(verify = false) {
   checkingPayment.value = verify;
   try {
-    const { data } = await httpsCallable(functions, "getOrder")({ orderNumber, token, verify });
+    const data = await api(`/orders/${orderNumber}/view`, { method: "POST", body: { verify }, orderToken: token });
     order.value = data;
     loadError.value = "";
     if (data.paymentStatus !== "Awaiting") cart.clearAfterOrder();

@@ -1,17 +1,5 @@
 import { defineStore } from "pinia";
-import {
-  collection,
-  query,
-  orderBy,
-  onSnapshot,
-  doc,
-  updateDoc,
-  addDoc,
-  serverTimestamp,
-  deleteField,
-} from "firebase/firestore";
-import { httpsCallable } from "firebase/functions";
-import { db, functions } from "@/firebase";
+import { api, newIdempotencyKey } from "@/lib/api";
 
 export const ORDER_STATUSES = ["Pending", "Processing", "Dispatched", "Delivered", "Cancelled"];
 export const ENQUIRY_STATUSES = ["New", "Contacted", "Quoted", "Won", "Lost"];
@@ -43,24 +31,14 @@ export function paymentState(order) {
   return order.scheduledFor && order.scheduledFor < todayKey() ? "Overdue" : "Unpaid";
 }
 
-// Firestore timestamps become ISO strings so the dashboard can treat them like before.
-// A just-written serverTimestamp() reads back as null until the server confirms it.
-const toIso = (ts) => (ts?.toDate ? ts.toDate().toISOString() : ts || new Date().toISOString());
-
-function fromOrderDoc(d) {
-  const o = d.data();
-  return {
-    scheduledFor: null,
-    scheduledTime: "",
-    paymentOption: "now",
-    ...o,
-    orderNumber: d.id,
-    createdAt: toIso(o.createdAt),
-    paidAt: o.paidAt ? toIso(o.paidAt) : null,
-  };
+// The API already returns ISO dates; fill defaults for older orders.
+function normalizeOrder(o) {
+  return { scheduledFor: null, scheduledTime: "", paymentOption: "now", ...o };
 }
 
-let unsubscribers = [];
+const POLL_MS = 30_000;
+const MAX_ORDERS = 3000;
+let timer = null;
 
 export const useAdminStore = defineStore("admin", {
   state: () => ({
@@ -71,72 +49,64 @@ export const useAdminStore = defineStore("admin", {
   }),
 
   actions: {
-    subscribe() {
-      if (unsubscribers.length) return;
-      const onError = (err) => {
-        console.error("Admin listener failed", err);
+    async fetchAll() {
+      try {
+        const orders = [];
+        let before;
+        do {
+          const page = await api(`/admin/orders?limit=500${before ? `&before=${encodeURIComponent(before)}` : ""}`, { admin: true });
+          orders.push(...page.orders);
+          before = page.next;
+        } while (before && orders.length < MAX_ORDERS);
+        const { enquiries } = await api("/admin/enquiries?limit=500", { admin: true });
+        this.orders = orders.map(normalizeOrder);
+        this.enquiries = enquiries;
+        this.error = null;
+      } catch (err) {
+        console.error("Admin data failed to load", err);
         this.error = err.message;
+      } finally {
         this.loaded = true;
-      };
-      unsubscribers = [
-        onSnapshot(
-          query(collection(db, "orders"), orderBy("createdAt", "desc")),
-          (snap) => {
-            this.orders = snap.docs.map(fromOrderDoc);
-            this.loaded = true;
-          },
-          onError
-        ),
-        onSnapshot(
-          query(collection(db, "enquiries"), orderBy("createdAt", "desc")),
-          (snap) => {
-            this.enquiries = snap.docs.map((d) => ({ ...d.data(), id: d.id, createdAt: toIso(d.data().createdAt) }));
-          },
-          onError
-        ),
-      ];
+      }
+    },
+
+    // Loads orders and enquiries, then refreshes every 30 seconds while the dashboard is open.
+    subscribe() {
+      if (timer) return;
+      this.fetchAll();
+      timer = setInterval(() => document.visibilityState === "visible" && this.fetchAll(), POLL_MS);
     },
 
     unsubscribe() {
-      unsubscribers.forEach((u) => u());
-      unsubscribers = [];
+      clearInterval(timer);
+      timer = null;
       this.$reset();
     },
 
-    markPaid(orderNumber, method) {
-      return updateDoc(doc(db, "orders", orderNumber), {
-        paymentStatus: "Paid",
-        paymentMethod: method,
-        paidAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+    async markPaid(orderNumber, method) {
+      await api(`/admin/orders/${orderNumber}/mark-paid`, { method: "POST", body: { method }, admin: true, idempotencyKey: newIdempotencyKey() });
+      await this.fetchAll();
     },
 
-    markUnpaid(orderNumber) {
-      return updateDoc(doc(db, "orders", orderNumber), {
-        paymentStatus: "Unpaid",
-        paymentMethod: "Pay later",
-        paidAt: deleteField(),
-        updatedAt: serverTimestamp(),
-      });
+    async markUnpaid(orderNumber) {
+      await api(`/admin/orders/${orderNumber}/mark-unpaid`, { method: "POST", body: {}, admin: true });
+      await this.fetchAll();
     },
 
-    // Runs on the server so stock is released or retaken together with the status change.
-    setOrderStatus(orderNumber, status) {
-      return httpsCallable(functions, "setOrderStatus")({ orderNumber, status });
+    // Stock is released or retaken on the server together with the status change.
+    async setOrderStatus(orderNumber, status) {
+      await api(`/admin/orders/${orderNumber}/status`, { method: "POST", body: { status }, admin: true, idempotencyKey: newIdempotencyKey() });
+      await this.fetchAll();
     },
 
-    setEnquiryStatus(id, status) {
-      return updateDoc(doc(db, "enquiries", id), { status, updatedAt: serverTimestamp() });
+    async setEnquiryStatus(id, status) {
+      await api(`/admin/enquiries/${id}/status`, { method: "POST", body: { status }, admin: true });
+      await this.fetchAll();
     },
 
-    // Public: used by the corporate enquiry form. Field checks live in firestore.rules.
+    // Public: used by the corporate enquiry form.
     recordEnquiry(enquiry) {
-      return addDoc(collection(db, "enquiries"), {
-        ...enquiry,
-        status: "New",
-        createdAt: serverTimestamp(),
-      });
+      return api("/enquiries", { method: "POST", body: enquiry });
     },
   },
 });

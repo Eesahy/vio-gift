@@ -58,12 +58,6 @@ const busy = ref(false);
 const error = ref("");
 const notice = ref("");
 
-const friendlyErrors = {
-  "auth/invalid-credential": "Incorrect email or password.",
-  "auth/invalid-email": "Enter a valid email address.",
-  "auth/too-many-requests": "Too many attempts. Wait a few minutes and try again.",
-  "auth/network-request-failed": "Network error. Check your connection.",
-};
 
 async function handleSignIn() {
   error.value = "";
@@ -78,7 +72,7 @@ async function handleSignIn() {
     const redirect = typeof route.query.redirect === "string" && route.query.redirect.startsWith("/admin") ? route.query.redirect : "/admin";
     router.replace(redirect);
   } catch (e) {
-    error.value = friendlyErrors[e.code] || e.message;
+    error.value = e.message;
   } finally {
     busy.value = false;
   }
@@ -87,16 +81,9 @@ async function handleSignIn() {
 async function handleReset() {
   error.value = "";
   notice.value = "";
-  if (!email.value) {
-    error.value = "Enter your email above first.";
-    return;
-  }
-  try {
-    await auth.resetPassword(email.value.trim());
-  } catch {
-    // Don't reveal whether the account exists.
-  }
-  notice.value = "If that account exists, a password reset email is on its way.";
+  // Admin passwords are reset by the store owner on the server (npm run create-admin -- <email> --reset),
+  // so there's no emailed reset link that could be abused.
+  notice.value = "Ask the store owner to reset your password. They can do it from the server in a minute.";
 }
 </script>
 

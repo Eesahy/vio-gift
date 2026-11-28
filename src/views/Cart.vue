@@ -20,7 +20,7 @@
         <v-col cols="12" lg="8" class="d-flex flex-column ga-6">
           <v-card rounded="xl" border flat style="border-color: rgba(46,27,48,0.15) !important">
             <div v-for="(item, idx) in cart.items" :key="item.id" class="d-flex ga-4 pa-5" :style="idx < cart.items.length - 1 ? 'border-bottom: 1px solid rgba(46,27,48,0.12)' : ''">
-              <v-img :src="item.image" :alt="item.name" width="96" height="96" cover rounded="lg" class="flex-shrink-0" />
+              <v-img :src="cldImage(item.image, 'thumb')" :alt="item.name" width="96" height="96" cover rounded="lg" class="flex-shrink-0" />
               <div class="flex-grow-1">
                 <div class="d-flex justify-space-between align-start mb-1">
                   <h4 class="font-display" style="color: var(--vio-purple)">{{ item.name }}</h4>
@@ -47,7 +47,7 @@
             <v-row dense>
               <v-col v-for="p in upsellItems" :key="p.id" cols="4">
                 <v-card rounded="lg" border flat style="border-color: rgba(46,27,48,0.12) !important">
-                  <v-img :src="p.image" :alt="p.name" aspect-ratio="1" cover />
+                  <v-img :src="cldImage(p.image, 'thumb')" :alt="p.name" aspect-ratio="1" cover />
                   <div class="pa-3">
                     <p class="text-caption line-clamp-1 mb-1" style="color: var(--vio-purple); font-family: Belleza, serif">{{ p.name }}</p>
                     <p class="text-body-2 mb-2" style="color: var(--vio-purple)">₦{{ p.price }}</p>
@@ -169,6 +169,7 @@
 import { ref, computed, watch } from "vue";
 import { useRouter } from "vue-router";
 import SimpleHeader from "@/components/SimpleHeader.vue";
+import { cldImage } from "@/lib/images";
 import { useCartStore, GIFT_EXTRAS } from "@/store/cart";
 import { useProductsStore } from "@/store/products";
 

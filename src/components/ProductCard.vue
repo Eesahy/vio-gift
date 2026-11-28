@@ -2,7 +2,7 @@
   <router-link :to="`/product/${product.id}`" class="d-block">
     <v-card class="vio-product-card vio-card-hover" rounded="xl" border flat>
       <div class="vio-img-zoom position-relative" style="overflow: hidden">
-        <v-img :src="product.image" :alt="product.name" cover :aspect-ratio="4 / 3" />
+        <v-img :src="cldImage(product.image)" :alt="product.name" cover :aspect-ratio="4 / 3" />
         <div v-if="product.tags?.length" class="position-absolute d-flex flex-wrap ga-1" style="top: 12px; left: 12px">
           <v-chip
             v-for="tag in product.tags.slice(0, 2)"
@@ -68,6 +68,7 @@
 </template>
 
 <script setup>
+import { cldImage } from "@/lib/images";
 defineProps({
   product: { type: Object, required: true },
   showAddButton: { type: Boolean, default: true },

@@ -57,12 +57,12 @@
                 <v-btn size="small" variant="tonal" color="primary" class="text-none" prepend-icon="mdi-upload" :disabled="!!uploading" @click="pickFile(slot.key)">
                   Upload {{ slot.label.toLowerCase() }}
                 </v-btn>
-                <v-btn v-if="form[slot.key]" size="small" variant="text" class="text-none" :disabled="!!uploading" @click="form[slot.key] = ''">Remove</v-btn>
+                <v-btn v-if="form[slot.key]" size="small" variant="text" class="text-none" :disabled="!!uploading" @click="form[slot.key] = ''; form[`${slot.key}Id`] = ''">Remove</v-btn>
               </div>
             </v-col>
           </v-row>
           <input ref="fileInput" type="file" accept="image/*" hidden @change="onFile" />
-          <p class="text-caption mt-2" style="color: var(--vio-text-muted)">JPG, PNG or WebP, under 5 MB. The main photo is used on product cards.</p>
+          <p class="text-caption mt-2" style="color: var(--vio-text-muted)">JPG, PNG or WebP. Photos are shrunk in your browser, then stored on Cloudinary; the main photo is used on product cards.</p>
 
           <v-alert v-if="error" type="error" variant="tonal" density="compact" class="mt-4">{{ error }}</v-alert>
         </v-form>
@@ -111,7 +111,9 @@ const blank = () => ({
   items: [],
   perfectFor: [],
   image: "",
+  imageId: "",
   image2: "",
+  image2Id: "",
   visible: true,
 });
 
@@ -140,7 +142,9 @@ watch(
       items: [...(p.items || [])],
       perfectFor: [...(p.perfectFor || [])],
       image: p.image || "",
+      imageId: p.imageId || "",
       image2: p.image2 || "",
+      image2Id: p.image2Id || "",
       visible: p.visible !== false,
     } : {});
   }
@@ -164,15 +168,17 @@ async function onFile(e) {
     error.value = "Please choose an image file.";
     return;
   }
-  if (file.size >= 5 * 1024 * 1024) {
-    error.value = "That photo is over 5 MB. Please use a smaller one.";
+  if (file.size >= 25 * 1024 * 1024) {
+    error.value = "That photo is over 25 MB. Please use a smaller one.";
     return;
   }
   const slot = pendingSlot.value;
   uploading.value = slot;
   error.value = "";
   try {
-    form[slot] = await productsStore.uploadImage(file);
+    const { url, publicId } = await productsStore.uploadImage(file);
+    form[slot] = url;
+    form[`${slot}Id`] = publicId;
   } catch (err) {
     error.value = `Upload failed: ${err.message}`;
   } finally {
@@ -202,7 +208,9 @@ async function save() {
       items: clean(form.items),
       perfectFor: clean(form.perfectFor),
       image: form.image,
+      imageId: form.imageId || "",
       image2: form.image2 || "",
+      image2Id: form.image2 ? form.image2Id || "" : "",
       visible: form.visible,
     });
     emit("saved", id);

@@ -56,9 +56,8 @@
 <script setup>
 import { ref, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { httpsCallable } from "firebase/functions";
 import SimpleHeader from "@/components/SimpleHeader.vue";
-import { functions } from "@/firebase";
+import { api } from "@/lib/api";
 import { formatDateKey } from "@/store/admin";
 import { payWithPaystack, friendlyError } from "@/lib/paystack";
 
@@ -77,7 +76,7 @@ const confirmation = () => router.replace({ path: "/order-complete", query: { or
 
 onMounted(async () => {
   try {
-    const { data } = await httpsCallable(functions, "getOrder")({ orderNumber, token });
+    const data = await api(`/orders/${orderNumber}/view`, { method: "POST", body: {}, orderToken: token });
     if (data.paymentStatus === "Paid") return confirmation();
     if (data.status === "Cancelled") {
       loadError.value = "This order has been cancelled. Please place a new order or contact us on WhatsApp.";
@@ -95,7 +94,7 @@ async function pay() {
   paying.value = true;
   payError.value = "";
   try {
-    const { data } = await httpsCallable(functions, "startPayment")({ orderNumber, token });
+    const data = await api(`/orders/${orderNumber}/pay`, { method: "POST", body: {}, orderToken: token });
     if (data.alreadyPaid) return confirmation();
     paying.value = false;
     await payWithPaystack(data.accessCode);

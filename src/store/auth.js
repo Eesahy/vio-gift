@@ -1,15 +1,11 @@
 import { defineStore } from "pinia";
-import { onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail } from "firebase/auth";
-import { auth } from "@/firebase";
+import { api, refreshSession, setAccessToken } from "@/lib/api";
 import { useProductsStore } from "@/store/products";
 
+// Only a hint that this browser has signed in before, so ordinary visitors don't call /refresh.
+// It holds no secret; the real session is the httpOnly refresh cookie.
+const HINT = "vgs_admin_hint";
 let ready = null;
-
-async function readAdminClaim(user, forceRefresh = false) {
-  if (!user) return false;
-  const token = await user.getIdTokenResult(forceRefresh);
-  return token.claims.admin === true;
-}
 
 export const useAuthStore = defineStore("auth", {
   state: () => ({
@@ -19,42 +15,45 @@ export const useAuthStore = defineStore("auth", {
   }),
 
   actions: {
-    // Resolves once Firebase has restored any saved session.
+    // Resolves once any existing admin session has been restored.
     init() {
-      if (ready) return ready;
-      ready = new Promise((resolve) => {
-        onAuthStateChanged(auth, async (user) => {
-          this.user = user ? { uid: user.uid, email: user.email } : null;
-          this.isAdmin = await readAdminClaim(user);
-          // Admins see hidden products too; everyone else only gets the public catalogue.
-          useProductsStore().subscribe({ includeHidden: this.isAdmin });
-          this.initialized = true;
-          resolve();
-        });
-      });
+      ready ??= (async () => {
+        if (localStorage.getItem(HINT)) {
+          try {
+            this.setUser(await refreshSession());
+          } catch {
+            localStorage.removeItem(HINT);
+          }
+        }
+        this.initialized = true;
+      })();
       return ready;
     },
 
+    setUser(user) {
+      this.user = user;
+      this.isAdmin = user?.role === "admin";
+      // Admins see hidden products too; everyone else only gets the public catalogue.
+      useProductsStore().subscribe({ includeHidden: this.isAdmin });
+    },
+
     async signIn(email, password) {
-      const { user } = await signInWithEmailAndPassword(auth, email, password);
-      const isAdmin = await readAdminClaim(user, true);
-      if (!isAdmin) {
-        await signOut(auth);
-        throw new Error("This account does not have admin access.");
-      }
-      this.user = { uid: user.uid, email: user.email };
-      this.isAdmin = true;
-      useProductsStore().subscribe({ includeHidden: true });
+      const { accessToken, user } = await api("/auth/login", { method: "POST", body: { email, password } });
+      setAccessToken(accessToken);
+      localStorage.setItem(HINT, "1");
+      this.setUser(user);
     },
 
     async signOut() {
-      await signOut(auth);
-      this.user = null;
-      this.isAdmin = false;
-    },
-
-    resetPassword(email) {
-      return sendPasswordResetEmail(auth, email);
+      try {
+        await api("/auth/logout", { method: "POST" });
+      } finally {
+        setAccessToken(null);
+        localStorage.removeItem(HINT);
+        this.user = null;
+        this.isAdmin = false;
+        useProductsStore().subscribe({ includeHidden: false });
+      }
     },
   },
 });

@@ -152,6 +152,7 @@ import { ref, computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import SimpleHeader from "@/components/SimpleHeader.vue";
 import ProductCard from "@/components/ProductCard.vue";
+import { cldImage } from "@/lib/images";
 import { useCartStore } from "@/store/cart";
 import { useProductsStore } from "@/store/products";
 
@@ -164,7 +165,7 @@ const product = computed(() => {
   const p = productsStore.byId(route.params.id);
   return p && p.visible !== false ? p : null;
 });
-const images = computed(() => (product.value ? [product.value.image, product.value.image2].filter(Boolean) : []));
+const images = computed(() => (product.value ? [product.value.image, product.value.image2].filter(Boolean).map((url) => cldImage(url, "detail")) : []));
 const activeImg = ref(0);
 const wishlist = ref(false);
 

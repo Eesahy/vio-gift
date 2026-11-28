@@ -1,6 +1,6 @@
 import { defineStore } from "pinia";
 
-// Must match GIFT_EXTRAS in functions/index.js, which is what customers are actually charged.
+// Must match GIFT_EXTRAS in backend/services/orders.js, which is what customers are actually charged.
 export const GIFT_EXTRAS = { bag: 5, wrap: 3 };
 
 function readCart() {

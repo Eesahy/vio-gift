@@ -47,7 +47,7 @@
             <router-link :to="`/product/${p.id}`">
               <v-card rounded="xl" class="vio-card-hover" flat style="border: 1px solid rgba(143,90,168,0.15)">
                 <div class="vio-img-zoom" style="overflow: hidden">
-                  <v-img :src="p.image" :alt="p.name" cover :aspect-ratio="4 / 3" />
+                  <v-img :src="cldImage(p.image)" :alt="p.name" cover :aspect-ratio="4 / 3" />
                 </div>
                 <div class="pa-6">
                   <div class="d-flex flex-wrap ga-1 mb-2">
@@ -167,6 +167,7 @@
 <script setup>
 import { ref, reactive, computed } from "vue";
 import SimpleHeader from "@/components/SimpleHeader.vue";
+import { cldImage } from "@/lib/images";
 import SimpleFooter from "@/components/SimpleFooter.vue";
 import { useProductsStore } from "@/store/products";
 import { useAdminStore } from "@/store/admin";
